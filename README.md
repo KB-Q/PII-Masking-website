@@ -16,7 +16,7 @@ detection. CPU-only; no GPU required.
 | `backend/tests/` | Pipeline and API tests. |
 | `frontend/` | Web app (Next.js) — added in a later phase. |
 | `infra/` | Dockerfile, deploy scripts, and infrastructure config. |
-| `docs/` | API specs (OpenAPI) and Postman collections. |
+| `docs/` | Project documentation. The API is self-documenting via FastAPI's auto-generated OpenAPI spec at `/docs` when the service runs. |
 | `samples/` | A small, curated set of sample images for tests and demos. |
 | `archive/` | R&D notebooks, prototypes (Pyodide), Figma designs, historical outputs, and bulky test-image sets. **Not version-controlled** (see `.gitignore`); kept on disk for reference. |
 
@@ -57,8 +57,8 @@ phased plan is tracked separately. High level:
 
 ## Security & privacy notes
 
-- Production credentials from the original internal deployment (JWTs, presigned S3 URLs)
-  have been **purged** from `docs/` and source. They were expired, but treat any
-  surviving copies as compromised.
+- All references to the original internal deployment (private hostnames, proxy headers,
+  credentials such as JWTs and presigned S3 URLs) have been **removed** from the tracked
+  source. They were expired, but treat any surviving copies as compromised.
 - Privacy is the product: uploads and results are intended to auto-expire, and image
   contents are never logged.

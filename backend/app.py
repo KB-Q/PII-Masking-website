@@ -30,9 +30,9 @@ from Presidio import process_image, process_image_v2
 
 app = FastAPI(
     # lifespan=lifespan,
-    title="DS PII Masking service for Alfred",
+    title="PII Masking Service",
     description = '''
-    This service is used to redact PII information from screenshots taken by the Alfred SDK
+    This service redacts personally identifiable information (PII) from images.
 
     ## Main endpoints:
 
@@ -40,15 +40,12 @@ app = FastAPI(
 
     * POST /upload - To directly send a zipfile containing images to be redacted
         * zip_file - The zipfile containing images to be redacted
-        * use_face_detection (default: False) - To enable face detection (slower) - send as a form parameter
 
     * POST /upload_url - To send a presigned S3 URL containing a zipfile to be redacted
         * get_url - Presigned S3 URL to download the zipfile
         * put_url - Presigned S3 URL to upload the redacted zipfile
-        * use_face_detection (default: False) - To enable face detection (slower) - send in the JSON body
     ''',
     version="2.0",
-    contact={"name": "Karthik Balaji"}
 )
 
 executor = concurrent.futures.ProcessPoolExecutor(max_workers=os.cpu_count())
