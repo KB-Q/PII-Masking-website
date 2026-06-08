@@ -1,0 +1,175 @@
+openapi: 3.0.3
+info:
+  title: PII_masking_prod
+  description: >-
+    Examples of hitting the endpoints of the prod deployment of the DS PII
+    masking service
+  version: 1.0.0
+  contact: {}
+servers:
+  - url: https://application-proxy.cmd.navi-tech.in
+paths:
+  /healthcheck:
+    get:
+      summary: healthcheck
+      description: healthcheck
+      operationId: healthcheck
+      parameters:
+        - name: NAVI-HOST
+          in: header
+          schema:
+            type: string
+            example: ds-pii-masking.prod.navi-tech.in:443
+        - name: Navi-Authorization
+          in: header
+          schema:
+            type: string
+            example: >-
+              Bearer <REDACTED_JWT_TOKEN>
+      responses:
+        '200':
+          description: ''
+  /readiness:
+    get:
+      summary: readiness
+      description: readiness
+      operationId: readiness
+      parameters:
+        - name: NAVI-HOST
+          in: header
+          schema:
+            type: string
+            example: ds-pii-masking.prod.navi-tech.in:443
+        - name: Navi-Authorization
+          in: header
+          schema:
+            type: string
+            example: >-
+              Bearer <REDACTED_JWT_TOKEN>
+      responses:
+        '200':
+          description: ''
+  /latencycheck:
+    get:
+      summary: latencycheck
+      description: latencycheck
+      operationId: latencycheck
+      parameters:
+        - name: NAVI-HOST
+          in: header
+          schema:
+            type: string
+            example: ds-pii-masking.prod.navi-tech.in:443
+        - name: Navi-Authorization
+          in: header
+          schema:
+            type: string
+            example: >-
+              Bearer <REDACTED_JWT_TOKEN>
+      responses:
+        '200':
+          description: ''
+  /stats:
+    get:
+      summary: stats
+      description: stats
+      operationId: stats
+      parameters:
+        - name: NAVI-HOST
+          in: header
+          schema:
+            type: string
+            example: ds-pii-masking.prod.navi-tech.in:443
+        - name: Navi-Authorization
+          in: header
+          schema:
+            type: string
+            example: >-
+              Bearer <REDACTED_JWT_TOKEN>
+      responses:
+        '200':
+          description: ''
+  /upload:
+    post:
+      summary: upload
+      description: upload
+      operationId: upload
+      parameters:
+        - name: NAVI-HOST
+          in: header
+          schema:
+            type: string
+            example: ds-pii-masking.prod.navi-tech.in:443
+        - name: Navi-Authorization
+          in: header
+          schema:
+            type: string
+            example: >-
+              Bearer <REDACTED_JWT_TOKEN>
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                use_face_detection:
+                  type: string
+                  example: 'true'
+                zip_file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: ''
+  /upload_url:
+    post:
+      summary: upload_url
+      description: upload_url
+      operationId: uploadUrl
+      parameters:
+        - name: NAVI-HOST
+          in: header
+          schema:
+            type: string
+            example: ds-pii-masking.prod.navi-tech.in:443
+        - name: Navi-Authorization
+          in: header
+          schema:
+            type: string
+            example: >-
+              Bearer <REDACTED_JWT_TOKEN>
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                get_url:
+                  type: string
+                  example: >-
+                    https://drive.google.com/uc?export=download&id=15gpgEJ9qEeH34KkQarqomN5NYyWPQdrb
+                put_url:
+                  type: string
+                  example: >-
+                    https://your-bucket.s3.amazonaws.com/output.zip?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=<REDACTED>&X-Amz-Signature=<REDACTED>&...presigned-PUT-url
+                use_face_detection:
+                  type: boolean
+                  example: true
+            examples:
+              upload_url:
+                value:
+                  get_url: >-
+                    https://drive.google.com/uc?export=download&id=15gpgEJ9qEeH34KkQarqomN5NYyWPQdrb
+                  put_url: >-
+                    https://your-bucket.s3.amazonaws.com/output.zip?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=<REDACTED>&X-Amz-Signature=<REDACTED>&...presigned-PUT-url
+              upload_url_face:
+                value:
+                  get_url: >-
+                    https://drive.google.com/uc?export=download&id=15gpgEJ9qEeH34KkQarqomN5NYyWPQdrb
+                  put_url: >-
+                    https://your-bucket.s3.amazonaws.com/output.zip?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=<REDACTED>&X-Amz-Signature=<REDACTED>&...presigned-PUT-url
+                  use_face_detection: true
+      responses:
+        '200':
+          description: ''
+tags: []

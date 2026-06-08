@@ -1,0 +1,139 @@
+{
+	"info": {
+		"_postman_id": "f23b201e-f843-499d-a610-8dc14491d723",
+		"name": "PII_masking",
+		"description": "DS PII masking: prod, dev and qa services",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+		"_exporter_id": "28982734"
+	},
+	"item": [
+		{
+			"name": "healthcheck_prod",
+			"request": {
+				"method": "GET",
+				"header": [
+					{
+						"key": "NAVI-HOST",
+						"value": "ds-pii-masking.prod.navi-tech.in:8000"
+					},
+					{
+						"key": "Navi-Authorization",
+						"value": "Bearer <REDACTED_JWT_TOKEN>"
+					},
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"url": {
+					"raw": "https://application-proxy.cmd.navi-tech.in/healthcheck",
+					"protocol": "https",
+					"host": [
+						"application-proxy",
+						"cmd",
+						"navi-tech",
+						"in"
+					],
+					"path": [
+						"healthcheck"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "readiness_prod",
+			"request": {
+				"method": "GET",
+				"header": [
+					{
+						"key": "NAVI-HOST",
+						"value": "ds-pii-masking.prod.navi-tech.in:8000"
+					},
+					{
+						"key": "Navi-Authorization",
+						"value": "Bearer <REDACTED_JWT_TOKEN>"
+					},
+					{
+						"key": "Content-Type",
+						"value": "application/json"
+					}
+				],
+				"url": {
+					"raw": "https://application-proxy.cmd.navi-tech.in/readiness",
+					"protocol": "https",
+					"host": [
+						"application-proxy",
+						"cmd",
+						"navi-tech",
+						"in"
+					],
+					"path": [
+						"readiness"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "upload_prod",
+			"request": {
+				"method": "POST",
+				"header": [
+					{
+						"key": "NAVI-HOST",
+						"value": "ds-pii-masking.prod.navi-tech.in:8000"
+					},
+					{
+						"key": "Navi-Authorization",
+						"value": "Bearer <REDACTED_JWT_TOKEN>"
+					}
+				],
+				"body": {
+					"mode": "formdata",
+					"formdata": [
+						{
+							"key": "zip_file",
+							"type": "file",
+							"src": "/path/to/sample.zip"
+						}
+					]
+				},
+				"url": {
+					"raw": "https://application-proxy.cmd.navi-tech.in/upload",
+					"protocol": "https",
+					"host": [
+						"application-proxy",
+						"cmd",
+						"navi-tech",
+						"in"
+					],
+					"path": [
+						"upload"
+					]
+				}
+			},
+			"response": []
+		}
+	],
+	"event": [
+		{
+			"listen": "prerequest",
+			"script": {
+				"type": "text/javascript",
+				"exec": [
+					""
+				]
+			}
+		},
+		{
+			"listen": "test",
+			"script": {
+				"type": "text/javascript",
+				"exec": [
+					""
+				]
+			}
+		}
+	]
+}

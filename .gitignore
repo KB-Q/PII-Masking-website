@@ -1,0 +1,49 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.Python
+
+# ---- Secrets / env ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets.*
+
+# ---- ML model weights (fetch at build time, don't commit) ----
+*.dat
+*.weights
+*.onnx
+*.pt
+*.pth
+
+# ---- Runtime artifacts ----
+*.prof
+dump.rdb
+frames_*/
+redacted_*/
+master_*/
+*_redacted.zip
+
+# ---- OS / editor ----
+.DS_Store
+*.swp
+.idea/
+.vscode/
+.claude/
+
+# ---- Large R&D / data not needed in the working tree ----
+# (kept on disk under archive/, but excluded from version control)
+archive/
+
+# ---- Node / frontend (added in Phase 3) ----
+node_modules/
+.next/
+dist/
+build/
+*.log
