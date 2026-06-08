@@ -15,7 +15,6 @@ import functools
 import cProfile
 import numpy as np
 import threading
-import dlib
 from skimage import exposure
 from pytesseract import Output
 import pytesseract
@@ -24,18 +23,6 @@ os.environ['OMP_THREAD_LIMIT'] = '1'
 # To point pytesseract at a non-standard Tesseract install, set TESSDATA_PREFIX
 # and pytesseract.pytesseract.tesseract_cmd via environment variables instead of hardcoding paths.
 
-# detector = dlib.get_frontal_face_detector()
-predictor = dlib.shape_predictor("shape_predictor_68_face_landmarks.dat")
-# Download from http://dlib.net/files/shape_predictor_68_face_landmarks.dat.bz2
-
-class FaceDetectionModel:
-    _instance = None
-    def __new__(cls):
-        if cls._instance is None:
-            cls._instance = super().__new__(cls)
-            cls._instance.detector = dlib.get_frontal_face_detector()
-            cls._instance.predictor = dlib.shape_predictor("shape_predictor_68_face_landmarks.dat")
-        return cls._instance
 os.environ['OPENBLAS_NUM_THREADS'] = '1'
 os.environ['OPENBLAS_MAIN_FREE'] = '1'
 
