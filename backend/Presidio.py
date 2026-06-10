@@ -1,5 +1,19 @@
-from initialize_model import *
-print("-------------------- Imports done (in Presidio_app) --------------------")
+import asyncio
+import os
+
+import cv2
+import numpy as np
+from PIL import Image
+
+from initialize_model import (
+    an_engine,
+    custom_config,
+    address_recognizer_v2,
+    number_recognizer,
+    pan_recognizer,
+    id_recognizer,
+    alphanum_recognizer,
+)
 
 
 def calculate_hash_vertical(image, hash_size=64):

@@ -1,46 +1,54 @@
-from PIL import Image
-from presidio_image_redactor import ImageRedactorEngine, ImageAnalyzerEngine
-from presidio_analyzer import Pattern, PatternRecognizer
-import cv2
+"""Model and recognizer initialization for the PII masking pipeline.
+
+Loads the spaCy NLP model, builds the Presidio image analyzer engine, and
+defines the ad-hoc pattern recognizers. Everything here is initialized once at
+import time so it can be reused across requests (and re-created per worker
+process when running under a process pool).
+"""
+import logging
 import os
-from presidio_analyzer import AnalyzerEngine
-from presidio_analyzer.nlp_engine import SpacyNlpEngine
+import shutil
+
 import spacy
 import yaml
-import cProfile, pstats
-import concurrent.futures
-import multiprocessing
-import asyncio
-import functools
-import cProfile
-import numpy as np
-import threading
-from skimage import exposure
-from pytesseract import Output
 import pytesseract
+from presidio_analyzer import AnalyzerEngine, Pattern, PatternRecognizer
+from presidio_analyzer.nlp_engine import SpacyNlpEngine
+from presidio_image_redactor import ImageAnalyzerEngine
 
-os.environ['OMP_THREAD_LIMIT'] = '1'
-# To point pytesseract at a non-standard Tesseract install, set TESSDATA_PREFIX
-# and pytesseract.pytesseract.tesseract_cmd via environment variables instead of hardcoding paths.
+logger = logging.getLogger(__name__)
 
-os.environ['OPENBLAS_NUM_THREADS'] = '1'
-os.environ['OPENBLAS_MAIN_FREE'] = '1'
+# Limit native thread pools (OpenMP / OpenBLAS) to one thread each so we don't
+# oversubscribe CPU cores when several worker processes run in parallel.
+os.environ.setdefault('OMP_THREAD_LIMIT', '1')
+os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
+os.environ.setdefault('OPENBLAS_MAIN_FREE', '1')
 
-print('Tesseract version: ', os.popen('tesseract --version').read().split('\n')[0])
-print('Tesseract path: ', os.popen('which tesseract').read().split('\n')[0])
-print('OMP_THREAD_LIMIT: ', os.getenv('OMP_THREAD_LIMIT'))
-print('TESSDATA_PREFIX: ', os.getenv('TESSDATA_PREFIX'))
+# --- Tesseract OCR ----------------------------------------------------------
+# Allow pointing at a non-standard Tesseract install via env var rather than
+# hardcoding a path. Warn loudly at startup if the binary can't be found, so
+# the failure is obvious instead of surfacing as a cryptic per-image error.
+TESSERACT_CMD = os.getenv('TESSERACT_CMD')
+if TESSERACT_CMD:
+    pytesseract.pytesseract.tesseract_cmd = TESSERACT_CMD
+if shutil.which(TESSERACT_CMD or 'tesseract') is None:
+    logger.warning(
+        "Tesseract OCR binary not found on PATH; OCR will fail at request time. "
+        "Install tesseract-ocr or set the TESSERACT_CMD environment variable."
+    )
+
+# --- spaCy NLP model --------------------------------------------------------
+SPACY_MODEL = os.getenv('SPACY_MODEL', 'en_core_web_sm')
 
 
-print('Loaded modules')
-
-# Initialize the engine
 class Config:
     def __init__(self, dictionary):
         for k, v in dictionary.items():
             setattr(self, k, v)
 
+
 class LoadedSpacyNlpEngine(SpacyNlpEngine):
+    """Wraps an already-loaded spaCy model so Presidio doesn't reload it."""
     yaml_string = """
     ner_model_configuration:
         model_to_presidio_entity_mapping:
@@ -58,7 +66,7 @@ class LoadedSpacyNlpEngine(SpacyNlpEngine):
         default_score: 0.85
         low_confidence_score_multiplier: 0.1
         low_score_entity_names:
-        - 
+        -
         labels_to_ignore:
         - CARDINAL
         - EVENT
@@ -71,51 +79,55 @@ class LoadedSpacyNlpEngine(SpacyNlpEngine):
         self.nlp = {"en": loaded_spacy_model}
         self.ner_model_configuration = Config(yaml.safe_load(self.yaml_string)['ner_model_configuration'])
 
-nlp = spacy.load("en_core_web_sm")
 
-loaded_nlp_engine = LoadedSpacyNlpEngine(loaded_spacy_model = nlp)
+try:
+    nlp = spacy.load(SPACY_MODEL)
+except OSError as e:
+    raise RuntimeError(
+        f"spaCy model '{SPACY_MODEL}' is not installed. "
+        f"Install it with: python -m spacy download {SPACY_MODEL}"
+    ) from e
+
+loaded_nlp_engine = LoadedSpacyNlpEngine(loaded_spacy_model=nlp)
 analyzer = AnalyzerEngine(nlp_engine=loaded_nlp_engine)
-engine = ImageRedactorEngine(ImageAnalyzerEngine(analyzer_engine=analyzer))
-
 an_engine = ImageAnalyzerEngine(analyzer_engine=analyzer)
 
-print('Initialized engine')
+logger.info("Initialized Presidio image analyzer engine (spaCy model: %s)", SPACY_MODEL)
 
+# --- Tesseract OCR config ---------------------------------------------------
 config_dict = {
-            # "OEM_TESSERACT_ONLY": 1,
-            # "PSM_AUTO_ONLY": 1,
-            "--oem": 1,
-            "--psm": 6,
-            # "-c tessedit_char_whitelist": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
-            # "-c tessedit_do_invert": "0",
-            "-c tessedit_parallelize": "1",
-        }
-
+    "--oem": 1,
+    "--psm": 6,
+    "-c tessedit_parallelize": "1",
+}
 custom_config = ' '.join([f'{k} {v}' if k.startswith('--') else f'{k}={v}' for k, v in config_dict.items()])
 
-# Define recognizers
-pattern = r"(?<=Flat/House number\s*|Street\s*|Locality/Area\s*|City/District\s*|State\s*)[\w\s]+"
-address_pattern_v2 = Pattern(name="Address", regex=pattern, score=0.8)
+# --- Ad-hoc pattern recognizers --------------------------------------------
+# NOTE: ADDRESS / PAN / ID below are tuned for Indian KYC forms. Phase 1d will
+# move these behind an optional region preset so they aren't always-on.
+
+# Address fields commonly seen on KYC forms
+address_pattern_v2 = Pattern(
+    name="Address",
+    regex=r"(?<=Flat/House number\s*|Street\s*|Locality/Area\s*|City/District\s*|State\s*)[\w\s]+",
+    score=0.8,
+)
 address_recognizer_v2 = PatternRecognizer(supported_entity="ADDRESS", patterns=[address_pattern_v2])
 
-# number recognizer for detecting numbers: with commas, decimal points, currency symbols, percentage, spaces, etc.
-pattern = r'\b[-+]?\d*\s*\.\s*\d+|\d+\s*[\,\.]?\s*\d*\b'
-number_pattern = Pattern(name="Number", regex=pattern, score=0.5)
+# Numbers: with commas, decimal points, spaces, etc.
+number_pattern = Pattern(name="Number", regex=r'\b[-+]?\d*\s*\.\s*\d+|\d+\s*[\,\.]?\s*\d*\b', score=0.5)
 number_recognizer = PatternRecognizer(supported_entity="NUMBER", patterns=[number_pattern])
 
-pattern = r'[A-Z]{5}[0-9]{4}[A-Z]{1}'
-pan_pattern = Pattern(name="PAN", regex=pattern, score=0.5)
+# Indian PAN: 5 letters, 4 digits, 1 letter
+pan_pattern = Pattern(name="PAN", regex=r'[A-Z]{5}[0-9]{4}[A-Z]{1}', score=0.5)
 pan_recognizer = PatternRecognizer(supported_entity="PAN", patterns=[pan_pattern])
 
-pattern = r'\b(?:[0-9]+\w*|[a-zA-Z]+\d+\w*)\b'
-alphanum_pattern = Pattern(name="Alphanumeric", regex=pattern, score=0.5)
-alphanum_recognizer = PatternRecognizer(supported_entity="ALPHANUMERIC", patterns=[alphanum_pattern],
-                                        # deny_list=["Aadhaar", "Aadhar", "PAN", "ID", "Name", "Date of Birth"]
-                                        )
+# Alphanumeric tokens
+alphanum_pattern = Pattern(name="Alphanumeric", regex=r'\b(?:[0-9]+\w*|[a-zA-Z]+\d+\w*)\b', score=0.5)
+alphanum_recognizer = PatternRecognizer(supported_entity="ALPHANUMERIC", patterns=[alphanum_pattern])
 
-# create recognizer for detecting only one word after "ID"
-pattern = r"(?<=ID\s*)\b\w+\b"
-id_pattern = Pattern(name="ID", regex=pattern, score=0.5)
+# A single word following the literal "ID"
+id_pattern = Pattern(name="ID", regex=r"(?<=ID\s*)\b\w+\b", score=0.5)
 id_recognizer = PatternRecognizer(supported_entity="ID", patterns=[id_pattern])
 
-print('Defined recognizers')
+logger.info("Defined ad-hoc recognizers: ADDRESS, NUMBER, PAN, ALPHANUMERIC, ID")
