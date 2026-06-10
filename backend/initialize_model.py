@@ -131,3 +131,29 @@ id_pattern = Pattern(name="ID", regex=r"(?<=ID\s*)\b\w+\b", score=0.5)
 id_recognizer = PatternRecognizer(supported_entity="ID", patterns=[id_pattern])
 
 logger.info("Defined ad-hoc recognizers: ADDRESS, NUMBER, PAN, ALPHANUMERIC, ID")
+
+# --- Region presets ---------------------------------------------------------
+# Maps a region name to the list of ad-hoc recognizers layered on top of
+# Presidio's built-in recognizers (PERSON, EMAIL_ADDRESS, PHONE_NUMBER,
+# CREDIT_CARD, IBAN_CODE, IP_ADDRESS, etc., which always run).
+#
+#   "generic"   - built-ins only; sensible default for general consumer images.
+#   "india_kyc" - aggressive set tuned for Indian KYC forms: redacts addresses,
+#                 PAN numbers, ID fields, and essentially all numbers/tokens.
+AD_HOC_RECOGNIZERS = {
+    "generic": [],
+    "india_kyc": [
+        address_recognizer_v2,
+        number_recognizer,
+        pan_recognizer,
+        id_recognizer,
+        alphanum_recognizer,
+    ],
+}
+DEFAULT_REGION = os.getenv("PII_REGION", "india_kyc")
+
+
+def get_ad_hoc_recognizers(region=None):
+    """Return the ad-hoc recognizer list for a region, falling back to generic."""
+    region = region or DEFAULT_REGION
+    return AD_HOC_RECOGNIZERS.get(region, AD_HOC_RECOGNIZERS["generic"])

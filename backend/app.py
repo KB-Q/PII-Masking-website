@@ -1,4 +1,4 @@
-from fastapi import FastAPI, UploadFile, HTTPException, BackgroundTasks
+from fastapi import FastAPI, UploadFile, HTTPException, BackgroundTasks, Form
 import os, zipfile, shutil, requests
 from fastapi.responses import FileResponse
 from io import BytesIO
@@ -8,7 +8,9 @@ import uuid
 from urllib.parse import urlparse
 import concurrent.futures
 
-from Presidio import redact_process_pool
+from Presidio import redact_process_pool, REDACT_BLACK, REDACT_BLUR, REDACT_PIXELATE
+
+VALID_STYLES = {REDACT_BLACK, REDACT_BLUR, REDACT_PIXELATE}
 
 app = FastAPI(
     title="PII Masking Service",
@@ -21,15 +23,25 @@ app = FastAPI(
 
     * POST /upload - To directly send a zipfile containing images to be redacted
         * zip_file - The zipfile containing images to be redacted
+        * style (default: black) - Redaction style: black | blur | pixelate
+        * region (default: server default) - Detection preset: generic | india_kyc
 
     * POST /upload_url - To send a presigned S3 URL containing a zipfile to be redacted
         * get_url - Presigned S3 URL to download the zipfile
         * put_url - Presigned S3 URL to upload the redacted zipfile
+        * style / region - same as /upload
     ''',
     version="2.0",
 )
 
 executor = concurrent.futures.ProcessPoolExecutor(max_workers=os.cpu_count())
+
+
+def _validate_style(style):
+    if style is not None and style not in VALID_STYLES:
+        raise HTTPException(status_code=400,
+                            detail=f"Invalid style '{style}'. Must be one of: {sorted(VALID_STYLES)}")
+    return style or REDACT_BLACK
 
 
 @app.get("/healthcheck")
@@ -57,9 +69,11 @@ async def latencycheck(background_tasks: BackgroundTasks):
         return {"status": "error", "status_code": None}
 
 @app.post("/upload")
-async def upload(zip_file: UploadFile, background_tasks: BackgroundTasks):
+async def upload(zip_file: UploadFile, background_tasks: BackgroundTasks,
+                 style: str = Form(REDACT_BLACK), region: str = Form(None)):
     if not zip_file.filename.endswith('.zip'):
         raise HTTPException(status_code=400, detail='Invalid file type')
+    style = _validate_style(style)
 
     start_time = time.time()
     frames_dir = f"frames_{uuid.uuid4().hex[:8]}"
@@ -73,7 +87,7 @@ async def upload(zip_file: UploadFile, background_tasks: BackgroundTasks):
             zip_ref.extractall(frames_dir)
 
         # Process the frames
-        await redact_process_pool(frames_dir, redacted_frames_dir, executor)
+        await redact_process_pool(frames_dir, redacted_frames_dir, executor, region=region, style=style)
 
         # Repack the redacted frames
         with zipfile.ZipFile(redacted_zip_filename, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as zip_out:
@@ -97,9 +111,12 @@ async def upload(zip_file: UploadFile, background_tasks: BackgroundTasks):
 class URL(BaseModel):
     get_url: str
     put_url: str
+    style: str = REDACT_BLACK
+    region: str = None
 
 @app.post("/upload_url")
 async def upload_url(request: URL, background_tasks: BackgroundTasks):
+    style = _validate_style(request.style)
     frames_dir = f"frames_{uuid.uuid4().hex[:8]}"
     redacted_frames_dir = f"redacted_{frames_dir}"
     zip_filename = urlparse(request.get_url).path.lstrip('/')
@@ -116,7 +133,8 @@ async def upload_url(request: URL, background_tasks: BackgroundTasks):
             zip_ref.extractall(frames_dir)
 
         # Process the frames
-        await redact_process_pool(frames_dir, redacted_frames_dir, executor)
+        await redact_process_pool(frames_dir, redacted_frames_dir, executor,
+                                  region=request.region, style=style)
 
         # Repack the redacted frames
         with zipfile.ZipFile(redacted_zip_filename, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as zip_out:
