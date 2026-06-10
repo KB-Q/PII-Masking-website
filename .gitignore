@@ -30,7 +30,6 @@ redacted_*/
 master_*/
 *_redacted.zip
 jobs_data/
-jobs_data/
 .venv/
 
 # ---- OS / editor ----
