@@ -1,5 +1,6 @@
 from fastapi import FastAPI, UploadFile, HTTPException, BackgroundTasks, Form
 import os, zipfile, shutil, requests
+import logging
 from fastapi.responses import FileResponse
 from io import BytesIO
 from pydantic import BaseModel
@@ -9,6 +10,9 @@ from urllib.parse import urlparse
 import concurrent.futures
 
 from Presidio import redact_process_pool, REDACT_BLACK, REDACT_BLUR, REDACT_PIXELATE
+from jobs import JobStore, JobStatus
+
+logger = logging.getLogger(__name__)
 
 VALID_STYLES = {REDACT_BLACK, REDACT_BLUR, REDACT_PIXELATE}
 
@@ -35,6 +39,7 @@ app = FastAPI(
 )
 
 executor = concurrent.futures.ProcessPoolExecutor(max_workers=os.cpu_count())
+job_store = JobStore()
 
 
 def _validate_style(style):
@@ -153,6 +158,94 @@ async def upload_url(request: URL, background_tasks: BackgroundTasks):
         shutil.rmtree(redacted_frames_dir, ignore_errors=True)
         background_tasks.add_task(os.remove, zip_filename)
         background_tasks.add_task(os.remove, redacted_zip_filename)
+
+
+# ---------------------------------------------------------------------------
+# Async job API: submit -> poll -> download
+#
+# Preferred path for large batches and (eventually) video, where holding an
+# HTTP connection open for the whole job would time out. The heavy work runs
+# in a background task; the client polls for status and downloads when done.
+# ---------------------------------------------------------------------------
+
+async def _run_job(job_id: str, region, style):
+    """Background worker: redact the job's uploaded zip and store the result."""
+    job = await job_store.get(job_id)
+    if job is None:
+        return
+    job_dir = job_store.job_dir(job_id)
+    frames_dir = os.path.join(job_dir, "frames")
+    redacted_frames_dir = os.path.join(job_dir, "redacted")
+    result_path = os.path.join(job_dir, "result_redacted.zip")
+    try:
+        await job_store.update(job_id, status=JobStatus.PROCESSING)
+        os.makedirs(frames_dir, exist_ok=True)
+        os.makedirs(redacted_frames_dir, exist_ok=True)
+        with zipfile.ZipFile(job.input_path, 'r') as zip_ref:
+            zip_ref.extractall(frames_dir)
+
+        n_images = len([f for f in os.listdir(frames_dir) if not f.startswith('.')])
+        await job_store.update(job_id, total_images=n_images)
+
+        await redact_process_pool(frames_dir, redacted_frames_dir, executor,
+                                  region=region, style=style)
+
+        with zipfile.ZipFile(result_path, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as zip_out:
+            for file in os.listdir(redacted_frames_dir):
+                zip_out.write(os.path.join(redacted_frames_dir, file), arcname=file)
+
+        await job_store.update(job_id, status=JobStatus.DONE, result_path=result_path)
+        logger.info("Job %s done (%d images)", job_id, n_images)
+    except Exception as e:
+        logger.exception("Job %s failed", job_id)
+        await job_store.update(job_id, status=JobStatus.FAILED, error=str(e))
+    finally:
+        # Remove extracted frames/inputs; keep only the result zip until TTL.
+        shutil.rmtree(frames_dir, ignore_errors=True)
+        shutil.rmtree(redacted_frames_dir, ignore_errors=True)
+        if job.input_path and os.path.exists(job.input_path):
+            os.remove(job.input_path)
+
+
+@app.post("/jobs", status_code=202)
+async def create_job(zip_file: UploadFile, background_tasks: BackgroundTasks,
+                     style: str = Form(REDACT_BLACK), region: str = Form(None)):
+    """Submit a redaction job. Returns a job_id immediately (HTTP 202)."""
+    if not zip_file.filename.endswith('.zip'):
+        raise HTTPException(status_code=400, detail='Invalid file type')
+    style = _validate_style(style)
+
+    job = await job_store.create()
+    input_path = os.path.join(job_store.job_dir(job.id), "input.zip")
+    with open(input_path, 'wb') as f:
+        f.write(await zip_file.read())
+    await job_store.update(job.id, input_path=input_path)
+
+    background_tasks.add_task(_run_job, job.id, region, style)
+    return {"job_id": job.id, "status": job.status.value}
+
+
+@app.get("/jobs/{job_id}")
+async def get_job(job_id: str):
+    """Poll job status."""
+    job = await job_store.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return job.public_dict()
+
+
+@app.get("/jobs/{job_id}/result")
+async def get_job_result(job_id: str):
+    """Download the redacted zip once the job is done."""
+    job = await job_store.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if job.status == JobStatus.FAILED:
+        raise HTTPException(status_code=500, detail=f"Job failed: {job.error}")
+    if job.status != JobStatus.DONE or not job.result_path:
+        raise HTTPException(status_code=409, detail=f"Job not ready (status: {job.status.value})")
+    return FileResponse(job.result_path, media_type='application/zip',
+                        filename=f"{job_id}_redacted.zip")
 
 
 if __name__ == '__main__':
