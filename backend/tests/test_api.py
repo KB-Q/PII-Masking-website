@@ -55,10 +55,11 @@ def test_async_job_flow(sample_zip_bytes):
     # submit
     r = client.post(
         "/jobs",
-        files={"zip_file": ("s.zip", sample_zip_bytes, "application/zip")},
+        files={"file": ("s.zip", sample_zip_bytes, "application/zip")},
         data={"style": "blur", "region": "generic"},
     )
     assert r.status_code == 202
+    assert r.json()["input_kind"] == "images"
     job_id = r.json()["job_id"]
 
     # poll until done (TestClient runs background tasks after the response)
@@ -87,3 +88,35 @@ def test_job_not_found():
 def test_job_result_not_found():
     r = client.get("/jobs/does-not-exist/result")
     assert r.status_code == 404
+
+
+def test_jobs_rejects_unsupported_type():
+    r = client.post("/jobs", files={"file": ("foo.txt", b"nope", "text/plain")})
+    assert r.status_code == 400
+    assert "Unsupported file type" in r.json()["detail"]
+
+
+def test_async_video_job_flow(sample_video_bytes):
+    # submit a real (tiny) video
+    r = client.post(
+        "/jobs",
+        files={"file": ("clip.mp4", sample_video_bytes, "video/mp4")},
+        data={"style": "blur", "region": "generic"},
+    )
+    assert r.status_code == 202
+    assert r.json()["input_kind"] == "video"
+    job_id = r.json()["job_id"]
+
+    status = None
+    for _ in range(60):
+        sr = client.get(f"/jobs/{job_id}")
+        status = sr.json()["status"]
+        if status in ("done", "failed"):
+            break
+        time.sleep(1)
+    assert status == "done", f"video job ended in status {status}"
+
+    dr = client.get(f"/jobs/{job_id}/result")
+    assert dr.status_code == 200
+    assert dr.headers["content-type"] == "video/mp4"
+    assert dr.content[:12].find(b"ftyp") != -1 or len(dr.content) > 1000  # looks like an MP4

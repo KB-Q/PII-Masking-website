@@ -32,3 +32,28 @@ def sample_zip_bytes():
             zf.write(p, arcname=os.path.basename(p))
     buf.seek(0)
     return buf.getvalue()
+
+
+@pytest.fixture(scope="session")
+def sample_video_bytes(tmp_path_factory):
+    """A tiny synthetic test video (with audio) generated via ffmpeg.
+
+    Skips the test if ffmpeg isn't installed.
+    """
+    import shutil
+    import subprocess
+
+    if shutil.which("ffmpeg") is None:
+        pytest.skip("ffmpeg not installed")
+
+    out = tmp_path_factory.mktemp("video") / "clip.mp4"
+    cmd = [
+        "ffmpeg", "-y",
+        "-f", "lavfi", "-i", "testsrc=size=320x240:rate=10:duration=2",
+        "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(out),
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        pytest.skip(f"ffmpeg could not generate test video: {proc.stderr[:200]}")
+    return out.read_bytes()

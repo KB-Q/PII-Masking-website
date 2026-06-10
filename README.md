@@ -47,13 +47,23 @@ This repo is being reorganized and modernized to launch as a paid consumer web s
 phased plan is tracked separately. High level:
 
 0. **Cleanup** — repo reorg, secret purge, version control *(done)*.
-1. **Backend** — extract a clean pipeline module, remove dead code, switch from
-   request-scoped processing to an async job model (submit → poll → download).
+1. **Backend** — clean pipeline module, dead code removed, async job model
+   (submit → poll → download), consumer-grade redaction styles *(done)*.
 2. **Video** — frame extraction/re-stitching with ffmpeg, reusing the existing
-   similar-frame grouping optimization.
+   similar-frame grouping optimization *(done)*.
 3. **Frontend** — Next.js upload UI with progress and before/after preview.
 4. **Monetization** — accounts, credits (Stripe), free-tier quota + ads.
 5. **Deploy & observability** — containerized worker, metrics, error tracking.
+
+### API quick reference
+
+- `POST /upload` — synchronous; multipart `zip_file` of images → redacted zip.
+  Form fields: `style` (`black`|`blur`|`pixelate`), `region` (`generic`|`india_kyc`).
+- `POST /jobs` — async; multipart `file` = a `.zip` of images **or** a video
+  (`.mp4/.mov/.webm/.mkv/.avi/.m4v`). Returns `202` + `job_id`.
+  - `GET /jobs/{id}` — poll status (`queued`/`processing`/`done`/`failed`).
+  - `GET /jobs/{id}/result` — download redacted zip or video when `done`.
+- Video guardrails (env-overridable): `MAX_VIDEO_SECONDS` (120), `MAX_VIDEO_PIXELS` (1080p).
 
 ## Security & privacy notes
 

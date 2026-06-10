@@ -43,17 +43,21 @@ class Job:
     status: JobStatus = JobStatus.QUEUED
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
-    total_images: Optional[int] = None
+    input_kind: str = "images"          # "images" (zip) or "video"
+    total_images: Optional[int] = None  # frame count for either kind
     error: Optional[str] = None
-    # Filesystem paths (server-internal; never returned to clients)
+    # Filesystem paths + result content type (server-internal; not all returned)
     input_path: Optional[str] = None
     result_path: Optional[str] = None
+    result_media_type: str = "application/zip"
+    result_filename: Optional[str] = None
 
     def public_dict(self):
         """Status payload safe to return to clients (no internal paths)."""
         return {
             "job_id": self.id,
             "status": self.status.value,
+            "input_kind": self.input_kind,
             "total_images": self.total_images,
             "error": self.error,
             "created_at": self.created_at,
